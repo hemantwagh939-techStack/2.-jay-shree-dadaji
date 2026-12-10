@@ -39,3 +39,13 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# All project dependencies (frontend and backend)
+**/node_modules/
+
+# Additional build folders
+dist/
+**/build/
+
+# All log files
+*.log
