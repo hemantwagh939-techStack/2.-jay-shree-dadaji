@@ -1,137 +1,329 @@
+
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Sidebar from '@/app/components/Sidebar';
 import Header from '@/app/components/Header';
+import useMarathiInput from '@/en-mrHooks/useMarathiInput';
+
+const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000';
+const DEFAULT_PHOTO = '/images/temple.png';
+const MAX_IMAGE_SIZE = 3 * 1024 * 1024;
 
 export default function SettingsPage() {
     const [formData, setFormData] = useState({
-        templeName: 'जय श्री दादाजी, सांगवी',
-        address: 'सांगवी, ता. नाशिक, जि. नाशिक',
-        contactNumber: '9876543210',
-        email: 'info@dadajisangvi.org',
-        photoUrl: '/images/temple.png',
+        templeName: '',
+        address: '',
+        contactNumber: '',
+        email: '',
     });
+
+    const [photoPreview, setPhotoPreview] = useState(DEFAULT_PHOTO);
+    const [selectedPhoto, setSelectedPhoto] = useState(null);
+    const [loading, setLoading] = useState(true);
+    const [saving, setSaving] = useState(false);
     const [savedMessage, setSavedMessage] = useState('');
+    const [errorMessage, setErrorMessage] = useState('');
+
+    const fileInputRef = useRef(null);
+    const templeNameRef = useMarathiInput(setFormData, 'templeName');
+    const addressRef = useMarathiInput(setFormData, 'address');
+
+    useEffect(() => {
+        const fetchSettings = async () => {
+            try {
+                const response = await fetch(`${API_URL}/api/settings/temple`, {
+                    credentials: 'include',
+                });
+
+                const result = await response.json();
+
+                if (!response.ok || !result.success) {
+                    throw new Error(result.message || 'माहिती लोड करता आली नाही.');
+                }
+
+                setFormData({
+                    templeName: result.data.templeName || '',
+                    address: result.data.address || '',
+                    contactNumber: result.data.contactNumber || '',
+                    email: result.data.email || '',
+                });
+
+                if (result.data.photoData && result.data.photoContentType) {
+                    setPhotoPreview(
+                        `data:${result.data.photoContentType};base64,${result.data.photoData}`
+                    );
+                }
+            } catch (error) {
+                setErrorMessage(error.message || 'मंदिराची माहिती लोड करता आली नाही.');
+            } finally {
+                setLoading(false);
+            }
+        };
+
+        fetchSettings();
+    }, []);
 
     const handlePhotoChange = (e) => {
         const file = e.target.files?.[0];
+
         if (!file) return;
 
+        if (!['image/jpeg', 'image/png'].includes(file.type)) {
+            setErrorMessage('कृपया JPG किंवा PNG फोटो निवडा.');
+            e.target.value = '';
+            return;
+        }
+
+        if (file.size > MAX_IMAGE_SIZE) {
+            setErrorMessage('फोटोचा आकार 3 MB पेक्षा जास्त नसावा.');
+            e.target.value = '';
+            return;
+        }
+
+        setErrorMessage('');
+        setSavedMessage('');
+        setSelectedPhoto(file);
+
         const previewUrl = URL.createObjectURL(file);
-        setFormData((prev) => ({ ...prev, photoUrl: previewUrl }));
+        setPhotoPreview(previewUrl);
     };
 
-    const handleSubmit = (e) => {
+    const handleSubmit = async (e) => {
         e.preventDefault();
-        // Connect to settings/temple API endpoint here
-        setSavedMessage('मंदिराची माहिती यशस्वीरित्या जतन झाली आहे.');
-        setTimeout(() => setSavedMessage(''), 3000);
+
+        setSaving(true);
+        setSavedMessage('');
+        setErrorMessage('');
+
+        try {
+            let photoData = null;
+
+            if (selectedPhoto) {
+                photoData = await new Promise((resolve, reject) => {
+                    const reader = new FileReader();
+
+                    reader.onload = () => {
+                        const base64 = reader.result.split(',')[1];
+                        resolve(base64);
+                    };
+
+                    reader.onerror = () => reject(new Error('फोटो वाचता आला नाही.'));
+                    reader.readAsDataURL(selectedPhoto);
+                });
+            }
+
+            const payload = {
+                ...formData,
+                ...(selectedPhoto && {
+                    photoData,
+                    photoContentType: selectedPhoto.type,
+                }),
+            };
+
+            const response = await fetch(`${API_URL}/api/settings/temple`, {
+                method: 'PUT',
+                credentials: 'include',
+                headers: {
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify(payload),
+            });
+
+            const result = await response.json();
+
+            if (!response.ok || !result.success) {
+                throw new Error(result.message || 'माहिती जतन करता आली नाही.');
+            }
+
+            setFormData({
+                templeName: result.data.templeName || '',
+                address: result.data.address || '',
+                contactNumber: result.data.contactNumber || '',
+                email: result.data.email || '',
+            });
+
+            if (result.data.photoData && result.data.photoContentType) {
+                setPhotoPreview(
+                    `data:${result.data.photoContentType};base64,${result.data.photoData}`
+                );
+            }
+
+            setSelectedPhoto(null);
+
+            if (fileInputRef.current) {
+                fileInputRef.current.value = '';
+            }
+
+            setSavedMessage('मंदिराची माहिती यशस्वीरित्या जतन झाली आहे.');
+        } catch (error) {
+            setErrorMessage(error.message || 'माहिती जतन करताना त्रुटी आली.');
+        } finally {
+            setSaving(false);
+        }
     };
+
+    if (loading) {
+        return (
+            <div className="flex min-h-screen">
+                <Sidebar />
+                <div className="flex-1">
+                    <Header />
+                    <div className="p-6 text-center">माहिती लोड होत आहे...</div>
+                </div>
+            </div>
+        );
+    }
 
     return (
-        <>
-            <Header />
+        <div className="flex min-h-screen bg-[#FDF8F3]">
+            <Sidebar />
 
-            <div className="flex min-h-screen bg-orange-50/30">
-                <Sidebar />
+            <div className="flex-1 min-w-0">
+                <Header />
 
-                <main className="flex-1 min-w-0 p-4 md:p-6">
-                    <div className="bg-white rounded-2xl shadow-sm border border-orange-100 p-6 max-w-4xl">
-                        <h1 className="text-2xl font-bold text-gray-900 mb-6">मंदिर प्रोफ़ाईल / सेटिंग्ज</h1>
+                <main className="p-4 md:p-6">
+                    <div className="max-w-3xl mx-auto">
+                        <h1 className="text-2xl font-bold text-gray-800 mb-6">
+                            मंदिराची माहिती
+                        </h1>
 
-                        {savedMessage && (
-                            <div className="mb-5 px-4 py-3 rounded-lg bg-green-50 border border-green-200 text-green-800 text-sm font-semibold">
-                                {savedMessage}
-                            </div>
-                        )}
+                        <form
+                            onSubmit={handleSubmit}
+                            className="bg-white rounded-xl shadow-sm border border-orange-100 p-6 space-y-5"
+                        >
+                            <div className="flex flex-col items-center">
+                                <input
+                                    ref={fileInputRef}
+                                    type="file"
+                                    accept="image/jpeg,image/png"
+                                    onChange={handlePhotoChange}
+                                    className="hidden"
+                                />
 
-                        <form onSubmit={handleSubmit} className="space-y-6">
-                            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
-                                {/* Left Temple Photo & Change Button */}
-                                <div className="flex flex-col items-center">
-                                    <div className="w-40 h-40 rounded-xl overflow-hidden border border-gray-200 shadow-sm bg-gray-50">
-                                        <img
-                                            src={formData.photoUrl}
-                                            alt="मंदिर फोटो"
-                                            className="w-full h-full object-cover"
-                                        />
+                                <button
+                                    type="button"
+                                    onClick={() => fileInputRef.current?.click()}
+                                    className="group relative w-36 h-36 rounded-xl overflow-hidden border-2 border-orange-200 cursor-pointer"
+                                    title="मंदिराचा फोटो बदला"
+                                >
+                                    <img
+                                        src={photoPreview}
+                                        alt="Temple"
+                                        className="w-full h-full object-cover"
+                                        onError={(e) => {
+                                            e.currentTarget.onerror = null;
+                                            e.currentTarget.src = DEFAULT_PHOTO;
+                                        }}
+                                    />
+
+                                    <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center transition">
+                                        <span className="text-white text-sm font-medium">
+                                            फोटो बदला
+                                        </span>
                                     </div>
+                                </button>
 
-                                    <label className="mt-3 inline-flex items-center justify-center px-5 py-2 rounded-lg bg-[#E5E7EB] hover:bg-gray-300 text-gray-800 font-bold text-sm cursor-pointer transition">
-                                        फोटो बदला
-                                        <input
-                                            type="file"
-                                            accept="image/png,image/jpeg"
-                                            onChange={handlePhotoChange}
-                                            className="hidden"
-                                        />
-                                    </label>
-                                </div>
-
-                                {/* Right Form Fields */}
-                                <div className="lg:col-span-2 space-y-5">
-                                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-center">
-                                        <label className="font-semibold text-gray-700">
-                                            मंदिराचे नाव <span className="text-red-600">*</span>
-                                        </label>
-                                        <input
-                                            type="text"
-                                            required
-                                            value={formData.templeName}
-                                            onChange={(e) => setFormData({ ...formData, templeName: e.target.value })}
-                                            className="sm:col-span-2 border border-gray-300 rounded-lg px-3.5 py-2.5 focus:outline-none focus:border-orange-500"
-                                        />
-                                    </div>
-
-                                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-center">
-                                        <label className="font-semibold text-gray-700">
-                                            पत्ता <span className="text-red-600">*</span>
-                                        </label>
-                                        <input
-                                            type="text"
-                                            required
-                                            value={formData.address}
-                                            onChange={(e) => setFormData({ ...formData, address: e.target.value })}
-                                            className="sm:col-span-2 border border-gray-300 rounded-lg px-3.5 py-2.5 focus:outline-none focus:border-orange-500"
-                                        />
-                                    </div>
-
-                                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-center">
-                                        <label className="font-semibold text-gray-700">संपर्क नंबर</label>
-                                        <input
-                                            type="tel"
-                                            value={formData.contactNumber}
-                                            onChange={(e) => setFormData({ ...formData, contactNumber: e.target.value })}
-                                            className="sm:col-span-2 border border-gray-300 rounded-lg px-3.5 py-2.5 focus:outline-none focus:border-orange-500"
-                                        />
-                                    </div>
-
-                                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-center">
-                                        <label className="font-semibold text-gray-700">ईमेल</label>
-                                        <input
-                                            type="email"
-                                            value={formData.email}
-                                            onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                                            className="sm:col-span-2 border border-gray-300 rounded-lg px-3.5 py-2.5 focus:outline-none focus:border-orange-500"
-                                        />
-                                    </div>
-                                </div>
+                                <p className="text-xs text-gray-500 mt-2">
+                                    फोटो निवडण्यासाठी प्रतिमेवर क्लिक करा (JPG/PNG, कमाल 2 MB)
+                                </p>
                             </div>
 
-                            {/* Save Button */}
-                            <div className="flex justify-end pt-4 border-t border-gray-100">
+                            <div>
+                                <label className="block text-sm font-medium text-gray-700 mb-1">
+                                    मंदिराचे नाव
+                                </label>
+                                <input
+                                    ref={templeNameRef}
+                                    type="text"
+                                    value={formData.templeName}
+                                    onChange={(e) =>
+                                        setFormData((prev) => ({
+                                            ...prev,
+                                            templeName: e.target.value,
+                                        }))
+                                    }
+                                    required
+                                    className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-orange-400"
+                                />
+                            </div>
+
+                            <div>
+                                <label className="block text-sm font-medium text-gray-700 mb-1">
+                                    पत्ता
+                                </label>
+                                <input
+                                    ref={addressRef}
+                                    type="text"
+                                    value={formData.address}
+                                    onChange={(e) =>
+                                        setFormData((prev) => ({
+                                            ...prev,
+                                            address: e.target.value,
+                                        }))
+                                    }
+                                    required
+                                    className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-orange-400"
+                                />
+                            </div>
+
+                            <div>
+                                <label className="block text-sm font-medium text-gray-700 mb-1">
+                                    संपर्क क्रमांक
+                                </label>
+                                <input
+                                    type="tel"
+                                    value={formData.contactNumber}
+                                    onChange={(e) =>
+                                        setFormData((prev) => ({
+                                            ...prev,
+                                            contactNumber: e.target.value,
+                                        }))
+                                    }
+                                    maxLength={10}
+                                    pattern="[0-9]{10}"
+                                    className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-orange-400"
+                                />
+                            </div>
+
+                            <div>
+                                <label className="block text-sm font-medium text-gray-700 mb-1">
+                                    ईमेल
+                                </label>
+                                <input
+                                    type="email"
+                                    value={formData.email}
+                                    onChange={(e) =>
+                                        setFormData((prev) => ({
+                                            ...prev,
+                                            email: e.target.value,
+                                        }))
+                                    }
+                                    className="w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-orange-400"
+                                />
+                            </div>
+
+                            {errorMessage && (
+                                <p className="text-sm text-red-600">{errorMessage}</p>
+                            )}
+
+                            {savedMessage && (
+                                <p className="text-sm text-green-600">{savedMessage}</p>
+                            )}
+
+                            <div className="flex justify-end">
                                 <button
                                     type="submit"
-                                    className="px-7 py-2.5 rounded-lg bg-[#E65C19] hover:bg-[#cc4e12] text-white font-bold text-sm shadow cursor-pointer"
+                                    disabled={saving}
+                                    className="bg-orange-600 hover:bg-orange-700 disabled:opacity-60 text-white font-medium px-6 py-2.5 rounded-lg transition"
                                 >
-                                    बदल जतन करा
+                                    {saving ? 'जतन होत आहे...' : 'माहिती जतन करा'}
                                 </button>
                             </div>
                         </form>
                     </div>
                 </main>
             </div>
-        </>
+        </div>
     );
 }

@@ -6,6 +6,7 @@ const Counter = require('../models/Counter');
 const Devotee = require('../models/Devotee');
 const DonationType = require('../models/DonationType');
 
+
 // @desc    Create a new donation
 // @route   POST /api/donations
 // @access  Admin
@@ -17,6 +18,7 @@ exports.createDonation = async (req, res) => {
             amount,
             paymentMode,
             transactionId,
+            chequeDetails,
             donationDate,
             note
         } = req.body;
@@ -29,27 +31,8 @@ exports.createDonation = async (req, res) => {
             });
         }
 
-        if (!mongoose.isValidObjectId(devotee) ||
-            !mongoose.isValidObjectId(donationType)) {
-            return res.status(400).json({
-                success: false,
-                message: 'Invalid devotee or donation type'
-            });
-        }
-
-        if (!Number.isFinite(Number(amount)) || Number(amount) <= 0) {
-            return res.status(400).json({
-                success: false,
-                message: 'Donation amount must be greater than zero'
-            });
-        }
-
-        const validPaymentModes = [
-            'रोख',
-            'UPI',
-            'चेक',
-            'बँक हस्तांतरण'
-        ];
+        // Validate payment mode
+        const validPaymentModes = ['रोख', 'चेक', 'ऑनलाइन'];
 
         if (!validPaymentModes.includes(paymentMode)) {
             return res.status(400).json({
@@ -58,6 +41,69 @@ exports.createDonation = async (req, res) => {
             });
         }
 
+        // Online payments must use Razorpay
+        if (paymentMode === 'ऑनलाइन') {
+            return res.status(400).json({
+                success: false,
+                message: 'Online donations must be completed through Razorpay'
+            });
+        }
+
+        // Validate ObjectIds
+        if (
+            !mongoose.isValidObjectId(devotee) ||
+            !mongoose.isValidObjectId(donationType)
+        ) {
+            return res.status(400).json({
+                success: false,
+                message: 'Invalid devotee or donation type'
+            });
+        }
+
+        // Validate amount
+        if (!Number.isFinite(Number(amount)) || Number(amount) <= 0) {
+            return res.status(400).json({
+                success: false,
+                message: 'Donation amount must be greater than zero'
+            });
+        }
+
+        // Validate cheque details
+        let savedChequeDetails;
+
+        if (paymentMode === 'चेक') {
+            if (
+                !chequeDetails?.chequeNumber?.trim() ||
+                !chequeDetails?.bankName?.trim() ||
+                !chequeDetails?.branchName?.trim() ||
+                !chequeDetails?.chequeDate ||
+                !chequeDetails?.accountHolderName?.trim()
+            ) {
+                return res.status(400).json({
+                    success: false,
+                    message: 'Please provide all required cheque details'
+                });
+            }
+
+            const parsedChequeDate = new Date(chequeDetails.chequeDate);
+
+            if (Number.isNaN(parsedChequeDate.getTime())) {
+                return res.status(400).json({
+                    success: false,
+                    message: 'Invalid cheque date'
+                });
+            }
+
+            savedChequeDetails = {
+                chequeNumber: chequeDetails.chequeNumber.trim(),
+                bankName: chequeDetails.bankName.trim(),
+                branchName: chequeDetails.branchName.trim(),
+                chequeDate: parsedChequeDate,
+                accountHolderName: chequeDetails.accountHolderName.trim()
+            };
+        }
+
+        // Validate donation date
         const parsedDate = new Date(donationDate);
 
         if (Number.isNaN(parsedDate.getTime())) {
@@ -114,6 +160,10 @@ exports.createDonation = async (req, res) => {
             amount: Number(amount),
             paymentMode,
             transactionId: transactionId || '',
+            chequeDetails: savedChequeDetails,
+            paymentStatus: paymentMode === 'रोख'
+                ? 'Received'
+                : 'Pending',
             donationDate: parsedDate,
             note: note || '',
             createdBy: req.admin.id
@@ -125,7 +175,9 @@ exports.createDonation = async (req, res) => {
 
         return res.status(201).json({
             success: true,
-            message: 'Donation created successfully',
+            message: paymentMode === 'चेक'
+                ? 'Cheque donation recorded. Payment is pending bank clearance.'
+                : 'Cash donation created successfully',
             donation: populatedDonation
         });
 
@@ -139,6 +191,7 @@ exports.createDonation = async (req, res) => {
         });
     }
 };
+
 
 
 // @desc    Get all donations
@@ -207,6 +260,7 @@ exports.getDonationById = async (req, res) => {
 };
 
 
+
 // @desc    Update an existing donation
 // @route   PUT /api/donations/:id
 // @access  Admin
@@ -220,11 +274,11 @@ exports.updateDonation = async (req, res) => {
             amount,
             paymentMode,
             transactionId,
+            chequeDetails,
             donationDate,
             note
         } = req.body;
 
-        // Validate donation ID
         if (!mongoose.isValidObjectId(id)) {
             return res.status(400).json({
                 success: false,
@@ -232,7 +286,41 @@ exports.updateDonation = async (req, res) => {
             });
         }
 
-        // Validate required fields
+        const existingDonation = await Donation.findById(id);
+
+        if (!existingDonation) {
+            return res.status(404).json({
+                success: false,
+                message: 'Donation not found'
+            });
+        }
+
+        if (existingDonation.status === 'Cancelled') {
+            return res.status(409).json({
+                success: false,
+                message: 'Cancelled donations cannot be edited'
+            });
+        }
+
+        // Payment mode cannot be changed after creation
+        if (paymentMode !== existingDonation.paymentMode) {
+            return res.status(409).json({
+                success: false,
+                message: 'Payment mode cannot be changed after donation creation'
+            });
+        }
+
+        // Do not edit completed or bounced cheque records
+        if (
+            existingDonation.paymentMode === 'चेक' &&
+            existingDonation.paymentStatus !== 'Pending'
+        ) {
+            return res.status(409).json({
+                success: false,
+                message: 'Only pending cheque donations can be edited'
+            });
+        }
+
         if (!devotee || !donationType || !amount || !paymentMode || !donationDate) {
             return res.status(400).json({
                 success: false,
@@ -240,7 +328,6 @@ exports.updateDonation = async (req, res) => {
             });
         }
 
-        // Validate ObjectIds
         if (
             !mongoose.isValidObjectId(devotee) ||
             !mongoose.isValidObjectId(donationType)
@@ -251,7 +338,6 @@ exports.updateDonation = async (req, res) => {
             });
         }
 
-        // Validate amount
         if (!Number.isFinite(Number(amount)) || Number(amount) <= 0) {
             return res.status(400).json({
                 success: false,
@@ -259,13 +345,7 @@ exports.updateDonation = async (req, res) => {
             });
         }
 
-        // Validate payment mode
-        const validPaymentModes = [
-            'रोख',
-            'UPI',
-            'चेक',
-            'बँक हस्तांतरण'
-        ];
+        const validPaymentModes = ['रोख', 'चेक', 'ऑनलाइन'];
 
         if (!validPaymentModes.includes(paymentMode)) {
             return res.status(400).json({
@@ -274,7 +354,40 @@ exports.updateDonation = async (req, res) => {
             });
         }
 
-        // Validate donation date
+        let savedChequeDetails = existingDonation.chequeDetails;
+
+        if (paymentMode === 'चेक') {
+            if (
+                !chequeDetails?.chequeNumber?.trim() ||
+                !chequeDetails?.bankName?.trim() ||
+                !chequeDetails?.branchName?.trim() ||
+                !chequeDetails?.chequeDate ||
+                !chequeDetails?.accountHolderName?.trim()
+            ) {
+                return res.status(400).json({
+                    success: false,
+                    message: 'Please provide all required cheque details'
+                });
+            }
+
+            const parsedChequeDate = new Date(chequeDetails.chequeDate);
+
+            if (Number.isNaN(parsedChequeDate.getTime())) {
+                return res.status(400).json({
+                    success: false,
+                    message: 'Invalid cheque date'
+                });
+            }
+
+            savedChequeDetails = {
+                chequeNumber: chequeDetails.chequeNumber.trim(),
+                bankName: chequeDetails.bankName.trim(),
+                branchName: chequeDetails.branchName.trim(),
+                chequeDate: parsedChequeDate,
+                accountHolderName: chequeDetails.accountHolderName.trim()
+            };
+        }
+
         const parsedDate = new Date(donationDate);
 
         if (Number.isNaN(parsedDate.getTime())) {
@@ -284,25 +397,6 @@ exports.updateDonation = async (req, res) => {
             });
         }
 
-        // Check whether donation exists
-        const existingDonation = await Donation.findById(id);
-
-        if (!existingDonation) {
-            return res.status(404).json({
-                success: false,
-                message: 'Donation not found'
-            });
-        }
-
-        // Prevent editing a cancelled donation
-        if (existingDonation.status === 'Cancelled') {
-            return res.status(409).json({
-                success: false,
-                message: 'Cancelled donations cannot be edited'
-            });
-        }
-
-        // Check devotee
         const devoteeExists = await Devotee.findById(devotee);
 
         if (!devoteeExists) {
@@ -312,7 +406,6 @@ exports.updateDonation = async (req, res) => {
             });
         }
 
-        // Check active donation type
         const donationTypeExists = await DonationType.findOne({
             _id: donationType,
             active: true
@@ -325,23 +418,20 @@ exports.updateDonation = async (req, res) => {
             });
         }
 
-        // Update donation without changing receipt number
-        const updatedDonation = await Donation.findByIdAndUpdate(
-            id,
-            {
-                devotee,
-                donationType,
-                amount: Number(amount),
-                paymentMode,
-                transactionId: transactionId || '',
-                donationDate: parsedDate,
-                note: note || ''
-            },
-            {
-                returnDocument: 'after',
-                runValidators: true
-            }
-        )
+        existingDonation.devotee = devotee;
+        existingDonation.donationType = donationType;
+        existingDonation.amount = Number(amount);
+        existingDonation.transactionId = transactionId || '';
+        existingDonation.donationDate = parsedDate;
+        existingDonation.note = note || '';
+
+        if (paymentMode === 'चेक') {
+            existingDonation.chequeDetails = savedChequeDetails;
+        }
+
+        await existingDonation.save();
+
+        const updatedDonation = await Donation.findById(id)
             .populate('devotee', 'fullName mobile')
             .populate('donationType', 'name description');
 
@@ -361,6 +451,7 @@ exports.updateDonation = async (req, res) => {
         });
     }
 };
+
 
 // @desc    Cancel a donation (soft cancellation)
 // @route   PATCH /api/donations/:id/cancel
@@ -430,6 +521,160 @@ exports.cancelDonation = async (req, res) => {
         return res.status(500).json({
             success: false,
             message: 'Failed to cancel donation',
+            error: error.message
+        });
+    }
+};
+
+
+ // @desc    Mark a cheque donation as cleared
+ // @route   PATCH /api/donations/:id/clear-cheque
+ // @access  Admin
+exports.clearCheque = async (req, res) => {
+    try {
+        const { id } = req.params;
+
+        if (!mongoose.isValidObjectId(id)) {
+            return res.status(400).json({
+                success: false,
+                message: 'Invalid donation ID'
+            });
+        }
+
+        const donation = await Donation.findById(id);
+
+        if (!donation) {
+            return res.status(404).json({
+                success: false,
+                message: 'Donation not found'
+            });
+        }
+
+        if (donation.status === 'Cancelled') {
+            return res.status(409).json({
+                success: false,
+                message: 'Cancelled donations cannot be cleared'
+            });
+        }
+
+        if (donation.paymentMode !== 'चेक') {
+            return res.status(400).json({
+                success: false,
+                message: 'This donation is not a cheque payment'
+            });
+        }
+
+        if (donation.paymentStatus !== 'Pending') {
+            return res.status(409).json({
+                success: false,
+                message: 'Only pending cheques can be cleared'
+            });
+        }
+
+        donation.paymentStatus = 'Cleared';
+        donation.clearedAt = new Date();
+        donation.bouncedAt = null;
+        donation.bounceReason = '';
+
+        await donation.save();
+
+        const updatedDonation = await Donation.findById(id)
+            .populate('devotee', 'fullName mobile')
+            .populate('donationType', 'name description');
+
+        return res.status(200).json({
+            success: true,
+            message: 'Cheque successfully marked as cleared',
+            donation: updatedDonation
+        });
+
+    } catch (error) {
+        console.error('Clear Cheque Error:', error);
+
+        return res.status(500).json({
+            success: false,
+            message: 'Failed to clear cheque',
+            error: error.message
+        });
+    }
+};
+
+
+// @desc    Mark a cheque donation as bounced
+// @route   PATCH /api/donations/:id/bounce-cheque
+// @access  Admin
+exports.bounceCheque = async (req, res) => {
+    try {
+        const { id } = req.params;
+        const reason = req.body.reason?.trim();
+
+        if (!mongoose.isValidObjectId(id)) {
+            return res.status(400).json({
+                success: false,
+                message: 'Invalid donation ID'
+            });
+        }
+
+        if (!reason) {
+            return res.status(400).json({
+                success: false,
+                message: 'Please provide a cheque bounce reason'
+            });
+        }
+
+        const donation = await Donation.findById(id);
+
+        if (!donation) {
+            return res.status(404).json({
+                success: false,
+                message: 'Donation not found'
+            });
+        }
+
+        if (donation.status === 'Cancelled') {
+            return res.status(409).json({
+                success: false,
+                message: 'Cancelled donations cannot be marked as bounced'
+            });
+        }
+
+        if (donation.paymentMode !== 'चेक') {
+            return res.status(400).json({
+                success: false,
+                message: 'This donation is not a cheque payment'
+            });
+        }
+
+        if (donation.paymentStatus !== 'Pending') {
+            return res.status(409).json({
+                success: false,
+                message: 'Only pending cheques can be marked as bounced'
+            });
+        }
+
+        donation.paymentStatus = 'Bounced';
+        donation.bouncedAt = new Date();
+        donation.bounceReason = reason;
+        donation.clearedAt = null;
+
+        await donation.save();
+
+        const updatedDonation = await Donation.findById(id)
+            .populate('devotee', 'fullName mobile')
+            .populate('donationType', 'name description');
+
+        return res.status(200).json({
+            success: true,
+            message: 'Cheque successfully marked as bounced',
+            donation: updatedDonation
+        });
+
+    } catch (error) {
+        console.error('Bounce Cheque Error:', error);
+
+        return res.status(500).json({
+            success: false,
+            message: 'Failed to update cheque status',
             error: error.message
         });
     }

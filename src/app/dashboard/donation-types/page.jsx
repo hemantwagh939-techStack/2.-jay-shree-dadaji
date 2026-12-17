@@ -2,6 +2,8 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import useMarathiInput from '@/en-mrHooks/useMarathiInput';
+
 import { Plus, Pencil, Trash2, Check, X } from 'lucide-react';
 import Sidebar from '@/app/components/Sidebar';
 import Header from '@/app/components/Header';
@@ -17,6 +19,9 @@ export default function DonatiosTypePage() {
     description: '',
     active: true
   });
+
+  const nameRef = useMarathiInput(setFormData, 'name');
+  const descriptionRef = useMarathiInput(setFormData, 'description');
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -249,11 +254,10 @@ export default function DonatiosTypePage() {
 
                         <td className="py-3 px-4">
                           <span
-                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-bold ${
-                              item.active
-                                ? 'bg-green-100 text-green-700'
-                                : 'bg-gray-100 text-gray-600'
-                            }`}
+                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-bold ${item.active
+                              ? 'bg-green-100 text-green-700'
+                              : 'bg-gray-100 text-gray-600'
+                              }`}
                           >
                             {item.active ? (
                               <>
@@ -333,6 +337,7 @@ export default function DonatiosTypePage() {
                       </label>
 
                       <input
+                        ref={nameRef}
                         type="text"
                         required
                         minLength={2}
@@ -354,6 +359,7 @@ export default function DonatiosTypePage() {
                       </label>
 
                       <input
+                        ref={descriptionRef}
                         type="text"
                         maxLength={300}
                         value={formData.description}

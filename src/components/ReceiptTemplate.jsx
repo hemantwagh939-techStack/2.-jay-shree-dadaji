@@ -114,6 +114,19 @@ export default function ReceiptTemplate({ receipt }) {
     const amountInWords = amountToMarathiWords(receipt.amount);
 
     const isCancelled = receipt.status === 'Cancelled';
+    const paymentStatus = receipt.paymentStatus || 'Received';
+
+    const paymentStatusLabels = {
+        Received: 'प्राप्त झाले',
+        Pending: 'बँक क्लिअरन्स प्रलंबित',
+        Cleared: 'बँकेत जमा झाले',
+        Bounced: 'चेक बाऊन्स झाला',
+        Failed: 'पेमेंट अयशस्वी'
+    };
+
+    const isCheque = receipt.paymentMode === 'चेक';
+
+    const chequeDetails = receipt.chequeDetails || {};
 
     return (
         <div className="receipt-container max-w-3xl mx-auto bg-[#FFFDF8] border-4 border-double border-[#D97724] rounded-xl p-6 shadow-md relative overflow-hidden">
@@ -228,13 +241,38 @@ export default function ReceiptTemplate({ receipt }) {
                     </div>
 
                     <div className="py-2.5 flex">
-                        <span className="w-40 font-semibold text-gray-700">
+                        <span className="w-40 font-semibold text-gray-700 shrink-0">
                             पेमेंट पद्धत
                         </span>
+
                         <span className="font-medium text-gray-900">
-                            : {receipt.paymentMode} ({receipt.transactionId})
+                            : {receipt.paymentMode}
+                            {receipt.paymentMode === 'ऑनलाइन' && receipt.transactionId
+                                ? ` (${receipt.transactionId})`
+                                : ''}
                         </span>
                     </div>
+
+                    {receipt.paymentMode === 'चेक' && (
+                        <div className="py-2.5 flex">
+                            <span className="w-40 font-semibold text-gray-700 shrink-0">
+                                पेमेंट स्थिती
+                            </span>
+
+                            <span className={`font-bold ${receipt.paymentStatus === 'Cleared'
+                                ? 'text-green-700'
+                                : receipt.paymentStatus === 'Bounced'
+                                    ? 'text-red-700'
+                                    : 'text-orange-700'
+                                }`}>
+                                : {{
+                                    Pending: 'बँक क्लिअरन्स प्रलंबित',
+                                    Cleared: 'चेक क्लिअर झाला',
+                                    Bounced: 'चेक बाऊन्स झाला'
+                                }[receipt.paymentStatus] || 'प्रलंबित'}
+                            </span>
+                        </div>
+                    )}
 
                     <div className="py-3 flex items-baseline">
                         <span className="w-40 font-semibold text-gray-700 shrink-0">

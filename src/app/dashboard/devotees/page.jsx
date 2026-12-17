@@ -1,7 +1,7 @@
 
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
     Search,
@@ -22,7 +22,7 @@ import {
 
 import Sidebar from '@/app/components/Sidebar';
 import Header from '@/app/components/Header';
-
+import useMarathiInput from '@/en-mrHooks/useMarathiInput';
 
 const initialFilters = {
     gender: '',
@@ -38,17 +38,23 @@ const initialFilters = {
 };
 
 const inputClass =
-    'w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-800 outline-none focus:border-orange-500 focus:ring-1 focus:ring-orange-200';
+    'w-full min-w-0 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-800 outline-none focus:border-orange-500 focus:ring-1 focus:ring-orange-200';
 
+const normalizeSearchText = (value = '') => {
+    return String(value)
+        .normalize('NFC')
+        .trim()
+        .toLocaleLowerCase('mr');
+};
 
 function FilterSection({ number, icon: Icon, title, children }) {
     return (
         <div className="rounded-lg border border-orange-100 bg-white p-2.5">
             <div className="mb-2 flex items-center gap-2">
-                <span className="flex h-6 w-6 items-center justify-center rounded-full bg-orange-100 text-xs font-bold text-orange-900">
+                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-orange-100 text-xs font-bold text-orange-900">
                     {number}
                 </span>
-                <Icon className="h-4 w-4 text-red-900" />
+                <Icon className="h-4 w-4 shrink-0 text-red-900" />
                 <h3 className="text-sm font-bold text-red-950">{title}</h3>
             </div>
             {children}
@@ -75,6 +81,12 @@ function FilterSelect({ value, onChange, options, placeholder }) {
 
 export default function Devotees() {
     const [query, setQuery] = useState('');
+
+    const setSearchForm = useCallback((updater) => {
+        setQuery((prevQuery) => updater({ search: prevQuery }).search);
+    }, []);
+
+    const searchRef = useMarathiInput(setSearchForm, 'search');
 
     const [devotees, setDevotees] = useState([]);
     const [loading, setLoading] = useState(true);
@@ -109,8 +121,8 @@ export default function Devotees() {
         );
     }, [devotees]);
 
-
     const pageSize = 8;
+
     // Fetch devotees from MongoDB
     useEffect(() => {
         const fetchDevotees = async () => {
@@ -148,22 +160,23 @@ export default function Devotees() {
                         ? new Date(devotee.createdAt)
                         : null;
 
-                    const date = createdDate && !isNaN(createdDate.getTime())
-                        ? [
-                            String(createdDate.getDate()).padStart(2, '0'),
-                            String(createdDate.getMonth() + 1).padStart(2, '0'),
-                            createdDate.getFullYear(),
-                        ].join('-')
-                        : '';
+                    const date =
+                        createdDate && !isNaN(createdDate.getTime())
+                            ? [
+                                String(createdDate.getDate()).padStart(2, '0'),
+                                String(createdDate.getMonth() + 1).padStart(2, '0'),
+                                createdDate.getFullYear(),
+                            ].join('-')
+                            : '';
 
-                    const dateISO = createdDate && !isNaN(createdDate.getTime())
-                        ? [
-                            createdDate.getFullYear(),
-                            String(createdDate.getMonth() + 1).padStart(2, '0'),
-                            String(createdDate.getDate()).padStart(2, '0'),
-                        ].join('-')
-                        : '';
-
+                    const dateISO =
+                        createdDate && !isNaN(createdDate.getTime())
+                            ? [
+                                createdDate.getFullYear(),
+                                String(createdDate.getMonth() + 1).padStart(2, '0'),
+                                String(createdDate.getDate()).padStart(2, '0'),
+                            ].join('-')
+                            : '';
 
                     return {
                         id: devotee._id,
@@ -184,7 +197,6 @@ export default function Devotees() {
                         type: devotee.type || '',
                         membership: devotee.membership || '',
                     };
-
                 });
 
                 setDevotees(formattedDevotees);
@@ -209,12 +221,12 @@ export default function Devotees() {
 
     const filtered = useMemo(() => {
         return devotees.filter((d) => {
-            const searchText = query.trim().toLowerCase();
+            const searchText = normalizeSearchText(query);
 
-            // Search by name or mobile
+            // Search by Marathi name or mobile number
             const searchMatch =
-                d.name.toLowerCase().includes(searchText) ||
-                d.mobile.includes(searchText);
+                normalizeSearchText(d.name).includes(searchText) ||
+                d.mobile.includes(query.trim());
 
             // Seven dropdown filters
             const fieldMatches = [
@@ -260,7 +272,6 @@ export default function Devotees() {
         });
     }, [devotees, query, filters]);
 
-
     const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
 
     const paginatedDevotees = filtered.slice(
@@ -273,7 +284,6 @@ export default function Devotees() {
         setQuery('');
         setCurrentPage(1);
     };
-
 
     const handleDelete = async (id) => {
         const confirmed = window.confirm(
@@ -307,13 +317,11 @@ export default function Devotees() {
             setCurrentPage(1);
 
             alert('भक्त यशस्वीरित्या हटवला!');
-
         } catch (error) {
             console.error('Delete devotee error:', error);
             alert(error.message || 'भक्त हटवताना त्रुटी आली.');
         }
     };
-
 
     const exportCSV = () => {
         const headers = [
@@ -367,17 +375,18 @@ export default function Devotees() {
             <div className="flex min-h-screen bg-orange-50/30">
                 <Sidebar />
 
-                <main className="min-w-0 flex-1 p-4 md:p-6">
-                    <div className="rounded-2xl border border-orange-100 bg-white p-4 shadow-sm md:p-6 space-y-5">
+                <main className="min-w-0 flex-1 p-2 sm:p-4 md:p-6">
+                    <div className="min-w-0 rounded-2xl border border-orange-100 bg-white p-3 shadow-sm space-y-4 sm:p-4 sm:space-y-5 md:p-6">
 
                         {/* Page Heading */}
-                        <div className="flex flex-wrap items-center justify-between gap-4">
-                            <h1 className="text-2xl font-bold text-gray-900">
+                        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                            <h1 className="text-xl font-bold text-gray-900 sm:text-2xl">
                                 भक्तांची माहिती
                             </h1>
+
                             <Link
                                 href="/dashboard/devotees/add"
-                                className="inline-flex items-center gap-2 rounded-lg bg-[#E65C19] px-4 py-2.5 text-sm font-semibold text-white shadow hover:bg-[#cc4e12]"
+                                className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-[#E65C19] px-4 py-2.5 text-sm font-semibold text-white shadow hover:bg-[#cc4e12] sm:w-auto"
                             >
                                 <UserPlus className="h-4 w-4" />
                                 + नवीन भक्त जोडा
@@ -385,11 +394,13 @@ export default function Devotees() {
                         </div>
 
                         {/* Search and Action Buttons */}
-                        <div className="flex flex-wrap items-center gap-3">
-                            <div className="relative min-w-[240px] flex-1">
+                        <div className="grid grid-cols-2 items-center gap-2 sm:flex sm:flex-wrap sm:gap-3">
+
+                            <div className="relative col-span-2 min-w-0 w-full sm:col-span-1 sm:min-w-[240px] sm:flex-1">
                                 <Search className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
 
                                 <input
+                                    ref={searchRef}
                                     type="text"
                                     placeholder="नाव / मोबाईल नंबर शोधा..."
                                     value={query}
@@ -397,7 +408,7 @@ export default function Devotees() {
                                         setQuery(e.target.value);
                                         setCurrentPage(1);
                                     }}
-                                    className="w-full rounded-lg border border-gray-300 py-2.5 pl-10 pr-4 outline-none focus:border-orange-500"
+                                    className="w-full min-w-0 rounded-lg border border-gray-300 py-2.5 pl-10 pr-4 outline-none focus:border-orange-500"
                                 />
                             </div>
 
@@ -406,7 +417,7 @@ export default function Devotees() {
                                 onChange={(e) =>
                                     updateFilter('listFilter', e.target.value)
                                 }
-                                className="rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm outline-none focus:border-orange-500"
+                                className="w-full min-w-0 rounded-lg border border-gray-300 bg-white px-2 sm:px-3 py-2.5 text-sm outline-none focus:border-orange-500 sm:w-auto"
                             >
                                 <option>सर्व भक्त</option>
                                 <option>नियमित भक्त</option>
@@ -419,15 +430,15 @@ export default function Devotees() {
                             <button
                                 type="button"
                                 onClick={() => setShowFilters((prev) => !prev)}
-                                className={`inline-flex items-center gap-2 rounded-lg border px-4 py-2.5 text-sm font-semibold transition ${showFilters
+                                className={`inline-flex w-full sm:w-auto justify-center items-center gap-2 rounded-lg border px-3 sm:px-4 py-2.5 text-sm font-semibold transition ${showFilters
                                     ? 'border-red-900 bg-red-900 text-white'
                                     : 'border-orange-200 bg-orange-50 text-red-950 hover:bg-orange-100'
                                     }`}
                             >
-                                <Filter className="h-4 w-4" />
+                                <Filter className="h-4 w-4 shrink-0" />
                                 फिल्टर
                                 <ChevronDown
-                                    className={`h-4 w-4 transition-transform ${showFilters ? 'rotate-180' : ''
+                                    className={`h-4 w-4 shrink-0 transition-transform ${showFilters ? 'rotate-180' : ''
                                         }`}
                                 />
                             </button>
@@ -435,20 +446,21 @@ export default function Devotees() {
                             <button
                                 type="button"
                                 onClick={exportCSV}
-                                className="inline-flex items-center gap-2 rounded-lg border border-green-200 bg-green-50 px-4 py-2.5 text-sm font-semibold text-green-800 hover:bg-green-100"
+                                className="inline-flex w-full sm:w-auto justify-center items-center gap-2 rounded-lg border border-green-200 bg-green-50 px-3 sm:px-4 py-2.5 text-sm font-semibold text-green-800 hover:bg-green-100"
                             >
-                                <FileSpreadsheet className="h-4 w-4" />
+                                <FileSpreadsheet className="h-4 w-4 shrink-0" />
                                 एक्सेल निर्यात
                             </button>
                         </div>
 
                         {/* Filter Panel */}
                         {showFilters && (
-                            <div className="flex justify-end">
-                                <div className="w-full max-w-[360px] rounded-xl border border-orange-200 bg-[#fffaf5] p-3 shadow-md">
-                                    <div className="mb-3 flex items-center justify-between rounded-lg bg-red-900 px-3 py-2.5 text-white">
-                                        <h2 className="flex items-center gap-2 text-sm font-bold">
-                                            <ChevronDown className="h-4 w-4" />
+                            <div className="flex justify-start sm:justify-end">
+                                <div className="w-full min-w-0 max-w-[360px] rounded-xl border border-orange-200 bg-[#fffaf5] p-3 shadow-md">
+
+                                    <div className="mb-3 flex items-center justify-between gap-2 rounded-lg bg-red-900 px-3 py-2.5 text-white">
+                                        <h2 className="flex min-w-0 items-center gap-2 text-sm font-bold">
+                                            <ChevronDown className="h-4 w-4 shrink-0" />
                                             सर्व ड्रॉपडाउन (Dropdown) पर्याय
                                         </h2>
 
@@ -456,13 +468,13 @@ export default function Devotees() {
                                             type="button"
                                             onClick={() => setShowFilters(false)}
                                             title="Close filters"
-                                            className="rounded p-1 hover:bg-red-800"
+                                            className="shrink-0 rounded p-1 hover:bg-red-800"
                                         >
                                             <X className="h-4 w-4" />
                                         </button>
                                     </div>
 
-                                    <div className="max-h-[650px] space-y-2 overflow-y-auto pr-1">
+                                    <div className="max-h-[min(650px,60dvh)] space-y-2 overflow-y-auto pr-1">
 
                                         {/* 1 Gender */}
                                         <FilterSection
@@ -634,7 +646,7 @@ export default function Devotees() {
                         )}
 
                         {/* Devotees Table */}
-                        <div className="overflow-x-auto rounded-xl border border-orange-100">
+                        <div className="w-full min-w-0 overflow-x-auto rounded-xl border border-orange-100">
                             <table className="w-full min-w-[850px] border-collapse text-left">
                                 <thead>
                                     <tr className="bg-[#FBECE0] text-sm font-bold text-gray-800">
@@ -698,7 +710,6 @@ export default function Devotees() {
 
                                                 <td className="px-4 py-3">
                                                     <div className="flex justify-center gap-2">
-
                                                         <Link
                                                             href={`/dashboard/devotees/${devotee.id}`}
                                                             title="Edit"
@@ -706,7 +717,6 @@ export default function Devotees() {
                                                         >
                                                             <Pencil className="h-4 w-4" />
                                                         </Link>
-
 
                                                         <button
                                                             type="button"
@@ -735,12 +745,12 @@ export default function Devotees() {
                         </div>
 
                         {/* Total Records and Pagination */}
-                        <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
+                        <div className="flex flex-col gap-3 text-sm sm:flex-row sm:items-center sm:justify-between">
                             <p className="font-semibold text-gray-700">
                                 एकूण नोंदी : {filtered.length}
                             </p>
 
-                            <div className="flex items-center gap-1">
+                            <div className="flex flex-wrap items-center gap-1">
                                 <button
                                     type="button"
                                     disabled={currentPage === 1}

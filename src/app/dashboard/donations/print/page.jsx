@@ -78,6 +78,8 @@ export default function PrintReceiptPage() {
                         transactionId: donation.transactionId || '',
                         amount: Number(donation.amount || 0).toLocaleString('en-IN'),
                         amountInWords: '',
+                        // Payment information
+                        paymentStatus: donation.paymentStatus || 'Received',
 
                         // Cancellation information
                         status: donation.status || 'Active',

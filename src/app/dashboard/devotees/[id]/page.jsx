@@ -6,6 +6,7 @@ import { useParams, useRouter } from 'next/navigation';
 import { User } from 'lucide-react';
 import Sidebar from '@/app/components/Sidebar';
 import Header from '@/app/components/Header';
+import useMarathiInput from '@/en-mrHooks/useMarathiInput';
 
 export default function EditDevoteePage() {
     const router = useRouter();
@@ -13,7 +14,7 @@ export default function EditDevoteePage() {
     const id = params.id;
 
     const fieldClass =
-        'w-full border border-gray-300 rounded-lg px-3.5 py-2.5 focus:outline-none focus:border-orange-500';
+        'w-full min-w-0 border border-gray-300 rounded-lg px-3.5 py-2.5 focus:outline-none focus:border-orange-500';
 
     const devoteeTypes = [
         'नियमित भक्त',
@@ -56,6 +57,12 @@ export default function EditDevoteePage() {
         type: '',
         membership: '',
     });
+
+    const fullNameRef = useMarathiInput(setFormData, 'fullName');
+    const addressRef = useMarathiInput(setFormData, 'address');
+    const cityRef = useMarathiInput(setFormData, 'city');
+    const talukaRef = useMarathiInput(setFormData, 'taluka');
+    const districtRef = useMarathiInput(setFormData, 'district');
 
     const [photoPreview, setPhotoPreview] = useState(null);
     const [loading, setLoading] = useState(true);
@@ -111,6 +118,7 @@ export default function EditDevoteePage() {
         fetchDevotee();
     }, [id]);
 
+    // Photo selection
     const handlePhotoChange = (e) => {
         const file = e.target.files?.[0];
         if (!file) return;
@@ -183,13 +191,16 @@ export default function EditDevoteePage() {
         }
     };
 
+    // Loading state
     if (loading) {
         return (
             <>
                 <Header />
-                <div className="flex min-h-screen bg-orange-50/30">
+
+                <div className="flex min-h-screen min-w-0 bg-orange-50/30">
                     <Sidebar />
-                    <main className="flex-1 p-6">
+
+                    <main className="min-w-0 flex-1 p-3 sm:p-4 md:p-6">
                         भक्ताची माहिती लोड होत आहे...
                     </main>
                 </div>
@@ -201,34 +212,38 @@ export default function EditDevoteePage() {
         <>
             <Header />
 
-            <div className="flex min-h-screen bg-orange-50/30">
+            <div className="flex min-h-screen min-w-0 bg-orange-50/30">
                 <Sidebar />
 
-                <main className="flex-1 min-w-0 p-4 md:p-6">
-                    <div className="bg-white rounded-2xl shadow-sm border border-orange-100 p-6 min-w-0">
+                <main className="min-w-0 flex-1 p-2 sm:p-4 md:p-6">
 
-                        <h1 className="text-2xl font-bold text-gray-900 mb-6">
+                    <div className="min-w-0 rounded-2xl border border-orange-100 bg-white p-3 shadow-sm sm:p-4 md:p-6">
+
+                        <h1 className="mb-5 text-xl font-bold text-gray-900 sm:mb-6 sm:text-2xl">
                             भक्ताची माहिती संपादित करा
                         </h1>
 
                         {error && (
-                            <div className="mb-5 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+                            <div className="mb-5 rounded-lg border border-red-200 bg-red-50 px-3 py-3 text-sm text-red-700 sm:px-4">
                                 {error}
                             </div>
                         )}
 
-                        <form onSubmit={handleSubmit} className="space-y-6">
+                        <form onSubmit={handleSubmit} className="min-w-0 space-y-5 sm:space-y-6">
 
-                            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
+                            <div className="grid min-w-0 grid-cols-1 items-start gap-6 lg:grid-cols-3">
 
-                                <div className="lg:col-span-2 space-y-5">
+                                {/* Left Form Fields */}
+                                <div className="min-w-0 space-y-5 lg:col-span-2">
 
                                     {/* Full Name */}
-                                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-center">
+                                    <div className="grid min-w-0 grid-cols-1 items-center gap-2 sm:grid-cols-3 sm:gap-3">
                                         <label className="font-semibold text-gray-700">
                                             भक्ताचे पूर्ण नाव *
                                         </label>
+
                                         <input
+                                            ref={fullNameRef}
                                             required
                                             type="text"
                                             value={formData.fullName}
@@ -243,10 +258,11 @@ export default function EditDevoteePage() {
                                     </div>
 
                                     {/* Mobile */}
-                                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-center">
+                                    <div className="grid min-w-0 grid-cols-1 items-center gap-2 sm:grid-cols-3 sm:gap-3">
                                         <label className="font-semibold text-gray-700">
                                             मोबाईल नंबर *
                                         </label>
+
                                         <input
                                             required
                                             type="tel"
@@ -266,10 +282,11 @@ export default function EditDevoteePage() {
                                     </div>
 
                                     {/* Email */}
-                                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-center">
+                                    <div className="grid min-w-0 grid-cols-1 items-center gap-2 sm:grid-cols-3 sm:gap-3">
                                         <label className="font-semibold text-gray-700">
                                             ईमेल
                                         </label>
+
                                         <input
                                             type="email"
                                             value={formData.email}
@@ -284,11 +301,13 @@ export default function EditDevoteePage() {
                                     </div>
 
                                     {/* Address */}
-                                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-start">
-                                        <label className="font-semibold text-gray-700 pt-2">
+                                    <div className="grid min-w-0 grid-cols-1 items-start gap-2 sm:grid-cols-3 sm:gap-3">
+                                        <label className="font-semibold text-gray-700 sm:pt-2">
                                             पत्ता
                                         </label>
+
                                         <textarea
+                                            ref={addressRef}
                                             rows={3}
                                             value={formData.address}
                                             onChange={(e) =>
@@ -302,10 +321,11 @@ export default function EditDevoteePage() {
                                     </div>
 
                                     {/* Gender */}
-                                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-center">
+                                    <div className="grid min-w-0 grid-cols-1 items-center gap-2 sm:grid-cols-3 sm:gap-3">
                                         <label className="font-semibold text-gray-700">
                                             लिंग
                                         </label>
+
                                         <select
                                             value={formData.gender}
                                             onChange={(e) =>
@@ -323,7 +343,7 @@ export default function EditDevoteePage() {
                                         </select>
                                     </div>
 
-                                    {/* City */}
+                                    {/* City, Taluka, District */}
                                     {[
                                         ['city', 'शहर / गाव', 'सांगवी'],
                                         ['taluka', 'तालुका', 'नाशिक'],
@@ -331,12 +351,20 @@ export default function EditDevoteePage() {
                                     ].map(([field, label, placeholder]) => (
                                         <div
                                             key={field}
-                                            className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-center"
+                                            className="grid min-w-0 grid-cols-1 items-center gap-2 sm:grid-cols-3 sm:gap-3"
                                         >
                                             <label className="font-semibold text-gray-700">
                                                 {label}
                                             </label>
+
                                             <input
+                                                ref={
+                                                    field === 'city'
+                                                        ? cityRef
+                                                        : field === 'taluka'
+                                                            ? talukaRef
+                                                            : districtRef
+                                                }
                                                 type="text"
                                                 placeholder={placeholder}
                                                 value={formData[field]}
@@ -352,10 +380,11 @@ export default function EditDevoteePage() {
                                     ))}
 
                                     {/* State */}
-                                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-center">
+                                    <div className="grid min-w-0 grid-cols-1 items-center gap-2 sm:grid-cols-3 sm:gap-3">
                                         <label className="font-semibold text-gray-700">
                                             राज्य
                                         </label>
+
                                         <select
                                             value={formData.state}
                                             onChange={(e) =>
@@ -375,10 +404,11 @@ export default function EditDevoteePage() {
                                     </div>
 
                                     {/* Devotee Type */}
-                                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-center">
+                                    <div className="grid min-w-0 grid-cols-1 items-center gap-2 sm:grid-cols-3 sm:gap-3">
                                         <label className="font-semibold text-gray-700">
                                             भक्त प्रकार
                                         </label>
+
                                         <select
                                             value={formData.type}
                                             onChange={(e) =>
@@ -390,6 +420,7 @@ export default function EditDevoteePage() {
                                             className={`sm:col-span-2 ${fieldClass}`}
                                         >
                                             <option value="">भक्त प्रकार निवडा</option>
+
                                             {devoteeTypes.map((type) => (
                                                 <option key={type} value={type}>
                                                     {type}
@@ -399,10 +430,11 @@ export default function EditDevoteePage() {
                                     </div>
 
                                     {/* Membership */}
-                                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-center">
+                                    <div className="grid min-w-0 grid-cols-1 items-center gap-2 sm:grid-cols-3 sm:gap-3">
                                         <label className="font-semibold text-gray-700">
                                             सदस्यत्व प्रकार
                                         </label>
+
                                         <select
                                             value={formData.membership}
                                             onChange={(e) =>
@@ -414,6 +446,7 @@ export default function EditDevoteePage() {
                                             className={`sm:col-span-2 ${fieldClass}`}
                                         >
                                             <option value="">सदस्यत्व प्रकार निवडा</option>
+
                                             {membershipTypes.map((membership) => (
                                                 <option
                                                     key={membership}
@@ -428,24 +461,22 @@ export default function EditDevoteePage() {
                                 </div>
 
                                 {/* Photo Preview */}
-                                <div className="flex flex-col items-center justify-center">
-                                    <label className="w-40 h-44 border border-gray-300 rounded-xl bg-gray-50/70 hover:bg-orange-50/40 transition flex flex-col items-center justify-center p-3 cursor-pointer text-center">
+                                <div className="flex min-w-0 flex-col items-center justify-center lg:pt-2">
+
+                                    <label className="flex h-44 w-40 max-w-full cursor-pointer flex-col items-center justify-center rounded-xl border border-gray-300 bg-gray-50/70 p-3 text-center transition hover:bg-orange-50/40">
 
                                         {photoPreview ? (
                                             <img
-                                                src={
-                                                    typeof photoPreview === 'string'
-                                                        ? photoPreview
-                                                        : URL.createObjectURL(photoPreview)
-                                                }
+                                                src={photoPreview}
                                                 alt="भक्त फोटो"
-                                                className="w-full h-full object-cover rounded-lg"
+                                                className="h-full w-full rounded-lg object-cover"
                                             />
                                         ) : (
                                             <>
-                                                <div className="w-16 h-16 rounded-full bg-gray-300 text-white flex items-center justify-center mb-2">
-                                                    <User className="w-10 h-10" />
+                                                <div className="mb-2 flex h-16 w-16 items-center justify-center rounded-full bg-gray-300 text-white">
+                                                    <User className="h-10 w-10" />
                                                 </div>
+
                                                 <span className="text-xs font-semibold text-gray-700">
                                                     फोटो अपलोड करा
                                                     <br />
@@ -466,14 +497,14 @@ export default function EditDevoteePage() {
                             </div>
 
                             {/* Buttons */}
-                            <div className="flex justify-end gap-3 pt-5 border-t border-gray-100">
+                            <div className="flex flex-col-reverse gap-3 border-t border-gray-100 pt-5 sm:flex-row sm:justify-end">
 
                                 <button
                                     type="button"
                                     onClick={() =>
                                         router.push('/dashboard/devotees')
                                     }
-                                    className="px-7 py-2.5 rounded-lg bg-[#E5E7EB] hover:bg-gray-300 text-gray-800 font-bold text-sm cursor-pointer"
+                                    className="w-full cursor-pointer rounded-lg bg-[#E5E7EB] px-7 py-2.5 text-sm font-bold text-gray-800 hover:bg-gray-300 sm:w-auto"
                                 >
                                     रद्द करा
                                 </button>
@@ -481,12 +512,13 @@ export default function EditDevoteePage() {
                                 <button
                                     type="submit"
                                     disabled={saving}
-                                    className="px-7 py-2.5 rounded-lg bg-[#E65C19] hover:bg-[#cc4e12] text-white font-bold text-sm shadow cursor-pointer disabled:opacity-60"
+                                    className="w-full cursor-pointer rounded-lg bg-[#E65C19] px-7 py-2.5 text-sm font-bold text-white shadow hover:bg-[#cc4e12] disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto"
                                 >
                                     {saving ? 'अपडेट होत आहे...' : 'बदल जतन करा'}
                                 </button>
 
                             </div>
+
                         </form>
                     </div>
                 </main>

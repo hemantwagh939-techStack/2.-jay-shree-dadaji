@@ -9,7 +9,9 @@ const {
     getAllDonations,
     getDonationById,
     updateDonation,
-    cancelDonation
+    cancelDonation,
+    clearCheque,
+    bounceCheque
 } = require('../controllers/donationController');
 
 // Protect all donation routes
@@ -26,6 +28,10 @@ router.put('/:id', updateDonation);
 
 // Cancel donation
 router.patch('/:id/cancel', cancelDonation);
+
+// Cheque payment management
+router.patch('/:id/clear-cheque', clearCheque);
+router.patch('/:id/bounce-cheque', bounceCheque);
 
 // Get single donation
 router.get('/:id', getDonationById);

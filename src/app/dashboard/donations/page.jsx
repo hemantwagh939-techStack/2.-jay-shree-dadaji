@@ -1,9 +1,11 @@
 
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, useCallback } from 'react';
+import useMarathiInput from '@/en-mrHooks/useMarathiInput';
 import Link from 'next/link';
 import * as XLSX from 'xlsx';
+
 import {
     Search,
     FileSpreadsheet,
@@ -12,6 +14,9 @@ import {
     RefreshCw,
     Ban,
     X,
+    CheckCircle2,
+    XCircle,
+    ChevronDown,
 } from 'lucide-react';
 
 import Sidebar from '@/app/components/Sidebar';
@@ -60,7 +65,31 @@ export default function DonationsHistoryPage() {
     const [cancelling, setCancelling] = useState(false);
     const [cancelError, setCancelError] = useState('');
 
-    // Fetch actual donations from MongoDB
+    // Cheque management states
+    const [selectedCheque, setSelectedCheque] = useState(null);
+    const [bounceReason, setBounceReason] = useState('');
+    const [chequeActionLoading, setChequeActionLoading] = useState(false);
+    const [chequeError, setChequeError] = useState('');
+    const [openChequeMenu, setOpenChequeMenu] = useState(null);
+
+    // Marathi typing adapters
+    const setSearchForm = useCallback((updater) => {
+        setSearch((prev) => updater({ search: prev }).search);
+    }, []);
+
+    const setBounceReasonForm = useCallback((updater) => {
+        setBounceReason((prev) => updater({ reason: prev }).reason);
+    }, []);
+
+    const setCancellationReasonForm = useCallback((updater) => {
+        setCancellationReason((prev) => updater({ reason: prev }).reason);
+    }, []);
+
+    const searchRef = useMarathiInput(setSearchForm, 'search');
+    const bounceReasonRef = useMarathiInput(setBounceReasonForm, 'reason');
+    const cancellationReasonRef = useMarathiInput(setCancellationReasonForm, 'reason');
+
+    // Fetch donations
     const fetchDonations = async () => {
         try {
             setLoading(true);
@@ -74,13 +103,10 @@ export default function DonationsHistoryPage() {
             const data = await response.json();
 
             if (!response.ok || !data.success) {
-                throw new Error(
-                    data.message || 'देणगी इतिहास मिळवता आला नाही.'
-                );
+                throw new Error(data.message || 'देणगी इतिहास मिळवता आला नाही.');
             }
 
             setDonations(data.donations || []);
-
         } catch (err) {
             setError(err.message || 'काहीतरी चूक झाली.');
         } finally {
@@ -97,7 +123,6 @@ export default function DonationsHistoryPage() {
         return donations.filter((item) => {
             const devoteeName = item.devotee?.fullName || '';
             const receiptNo = item.receiptNo || '';
-
             const searchValue = search.trim().toLowerCase();
 
             const matchesSearch =
@@ -126,6 +151,14 @@ export default function DonationsHistoryPage() {
             'देणगी प्रकार': d.donationType?.name || '',
             'रक्कम (₹)': d.amount,
             'पेमेंट पद्धत': d.paymentMode,
+            'पेमेंट स्थिती':
+                d.paymentMode === 'चेक'
+                    ? ({
+                        Pending: 'क्लिअरन्स प्रलंबित',
+                        Cleared: 'क्लिअर झाला',
+                        Bounced: 'बाऊन्स झाला',
+                    }[d.paymentStatus] || 'प्रलंबित')
+                    : '—',
             'व्यवहार क्रमांक': d.transactionId || '',
             'दिनांक': formatDisplayDate(d.donationDate),
             'स्थिती': d.status || 'Active',
@@ -150,14 +183,118 @@ export default function DonationsHistoryPage() {
     const getReceiptUrl = (id) =>
         `/dashboard/donations/print?id=${encodeURIComponent(id)}`;
 
-    // Open cancellation modal
+    // Bounce cheque modal
+    const openBounceModal = (donation) => {
+        setSelectedCheque(donation);
+        setBounceReason('');
+        setChequeError('');
+    };
+
+    const closeBounceModal = () => {
+        if (chequeActionLoading) return;
+
+        setSelectedCheque(null);
+        setBounceReason('');
+        setChequeError('');
+    };
+
+    // Clear cheque
+    const handleClearCheque = async (donation) => {
+        const confirmed = window.confirm(
+            `पावती ${donation.receiptNo} चा चेक बँकेत जमा झाला आहे याची खात्री आहे का?`
+        );
+
+        if (!confirmed) return;
+
+        try {
+            setChequeActionLoading(true);
+            setChequeError('');
+
+            const response = await fetch(
+                `${API_URL}/api/donations/${donation._id}/clear-cheque`,
+                {
+                    method: 'PATCH',
+                    credentials: 'include',
+                }
+            );
+
+            const data = await response.json();
+
+            if (!response.ok || !data.success) {
+                throw new Error(data.message || 'चेक क्लिअर करता आला नाही.');
+            }
+
+            await fetchDonations();
+        } catch (err) {
+            setChequeError(
+                err.message || 'चेक क्लिअर करताना काहीतरी चूक झाली.'
+            );
+        } finally {
+            setChequeActionLoading(false);
+        }
+    };
+
+    // Bounce cheque
+    const handleBounceCheque = async () => {
+        if (!selectedCheque) return;
+
+        const reason = bounceReason.trim();
+
+        if (!reason) {
+            setChequeError('कृपया चेक बाऊन्स होण्याचे कारण लिहा.');
+            return;
+        }
+
+        const confirmed = window.confirm(
+            `पावती ${selectedCheque.receiptNo} चा चेक बाऊन्स झाल्याची खात्री आहे का?`
+        );
+
+        if (!confirmed) return;
+
+        try {
+            setChequeActionLoading(true);
+            setChequeError('');
+
+            const response = await fetch(
+                `${API_URL}/api/donations/${selectedCheque._id}/bounce-cheque`,
+                {
+                    method: 'PATCH',
+                    credentials: 'include',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({ reason }),
+                }
+            );
+
+            const data = await response.json();
+
+            if (!response.ok || !data.success) {
+                throw new Error(
+                    data.message || 'चेक बाऊन्स म्हणून नोंदवता आला नाही.'
+                );
+            }
+
+            setSelectedCheque(null);
+            setBounceReason('');
+
+            await fetchDonations();
+        } catch (err) {
+            setChequeError(
+                err.message || 'चेक बाऊन्स करताना काहीतरी चूक झाली.'
+            );
+        } finally {
+            setChequeActionLoading(false);
+        }
+    };
+
+    // Cancellation modal
     const openCancelModal = (donation) => {
         setSelectedDonation(donation);
         setCancellationReason('');
         setCancelError('');
     };
 
-    // Close cancellation modal
     const closeCancelModal = () => {
         if (cancelling) return;
 
@@ -166,7 +303,7 @@ export default function DonationsHistoryPage() {
         setCancelError('');
     };
 
-    // Cancel donation API
+    // Cancel donation
     const handleCancelDonation = async () => {
         if (!selectedDonation) return;
 
@@ -195,26 +332,20 @@ export default function DonationsHistoryPage() {
                     headers: {
                         'Content-Type': 'application/json',
                     },
-                    body: JSON.stringify({
-                        reason,
-                    }),
+                    body: JSON.stringify({ reason }),
                 }
             );
 
             const data = await response.json();
 
             if (!response.ok || !data.success) {
-                throw new Error(
-                    data.message || 'देणगी रद्द करता आली नाही.'
-                );
+                throw new Error(data.message || 'देणगी रद्द करता आली नाही.');
             }
 
-            // Close modal and refresh donation history
             setSelectedDonation(null);
             setCancellationReason('');
 
             await fetchDonations();
-
         } catch (err) {
             setCancelError(
                 err.message || 'देणगी रद्द करताना काहीतरी चूक झाली.'
@@ -231,27 +362,29 @@ export default function DonationsHistoryPage() {
             <div className="flex min-h-screen bg-orange-50/30">
                 <Sidebar />
 
-                <main className="flex-1 min-w-0 p-4 md:p-6">
-                    <div className="bg-white rounded-2xl shadow-sm border border-orange-100 p-6 space-y-5">
+                <main className="flex-1 min-w-0 p-2 sm:p-4 md:p-6">
+                    <div className="bg-white rounded-2xl shadow-sm border border-orange-100 p-3 sm:p-4 md:p-6 space-y-4 sm:space-y-5">
 
-                        <h1 className="text-2xl font-bold text-gray-900">
+                        {/* Page heading */}
+                        <h1 className="text-xl sm:text-2xl font-bold text-gray-900">
                             देणगी इतिहास
                         </h1>
 
-                        {/* Filter & Export Bar */}
-                        <div className="flex flex-wrap items-center justify-between gap-3">
+                        {/* Filters and export */}
+                        <div className="flex flex-col xl:flex-row xl:items-center xl:justify-between gap-3">
 
-                            <div className="flex flex-wrap items-center gap-3 flex-1">
+                            <div className="flex flex-col sm:flex-row flex-1 gap-3 min-w-0">
 
-                                <div className="relative flex-1 min-w-[240px] max-w-md">
+                                <div className="relative w-full sm:flex-1 sm:min-w-[200px] sm:max-w-md">
                                     <Search className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
 
                                     <input
+                                        ref={searchRef}
                                         type="text"
                                         placeholder="भक्ताचे नाव / पावती क्रमांक..."
                                         value={search}
                                         onChange={(e) => setSearch(e.target.value)}
-                                        className="w-full pl-10 pr-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:border-orange-500"
+                                        className="w-full min-w-0 pl-10 pr-4 py-2.5 border border-gray-300 rounded-lg text-sm focus:outline-none focus:border-orange-500"
                                     />
                                 </div>
 
@@ -259,59 +392,57 @@ export default function DonationsHistoryPage() {
                                     type="date"
                                     value={selectedDate}
                                     onChange={(e) => setSelectedDate(e.target.value)}
-                                    className="border border-gray-300 rounded-lg px-3.5 py-2 text-sm text-gray-700 focus:outline-none focus:border-orange-500"
+                                    className="w-full sm:w-auto min-w-0 border border-gray-300 rounded-lg px-3.5 py-2.5 text-sm text-gray-700 focus:outline-none focus:border-orange-500"
                                 />
-
                             </div>
 
-                            <div className="flex items-center gap-2">
+                            <div className="flex w-full sm:w-auto items-center gap-2">
 
                                 <button
                                     onClick={fetchDonations}
                                     disabled={loading}
                                     title="रिफ्रेश करा"
-                                    className="inline-flex items-center gap-2 rounded-lg border border-orange-200 bg-orange-50 px-3 py-2.5 text-sm font-semibold text-orange-800 hover:bg-orange-100 disabled:opacity-50"
+                                    className="flex-1 sm:flex-none inline-flex justify-center items-center gap-2 rounded-lg border border-orange-200 bg-orange-50 px-3 py-2.5 text-sm font-semibold text-orange-800 hover:bg-orange-100 disabled:opacity-50"
                                 >
                                     <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+                                    <span className="sm:hidden">रिफ्रेश</span>
                                 </button>
 
                                 <button
                                     onClick={handleExcelExport}
                                     disabled={loading || filteredDonations.length === 0}
-                                    className="inline-flex items-center gap-2 rounded-lg border border-green-200 bg-green-50 px-4 py-2.5 text-sm font-semibold text-green-800 hover:bg-green-100 disabled:opacity-50"
+                                    className="flex-1 sm:flex-none inline-flex justify-center items-center gap-2 rounded-lg border border-green-200 bg-green-50 px-3 sm:px-4 py-2.5 text-sm font-semibold text-green-800 hover:bg-green-100 disabled:opacity-50"
                                 >
-                                    <FileSpreadsheet className="w-4 h-4" />
+                                    <FileSpreadsheet className="w-4 h-4 shrink-0" />
                                     एक्सेल निर्यात
                                 </button>
-
                             </div>
                         </div>
 
-                        {/* Donation Count */}
+                        {/* Donation count */}
                         {!loading && !error && (
                             <div className="text-sm text-gray-600">
                                 एकूण देणग्या: <strong>{filteredDonations.length}</strong>
                             </div>
                         )}
 
-                        {/* Error Message */}
+                        {/* Error message */}
                         {error && (
-                            <div className="bg-red-50 border border-red-200 text-red-700 rounded-lg p-4 flex flex-wrap items-center justify-between gap-3">
-                                <p>{error}</p>
+                            <div className="bg-red-50 border border-red-200 text-red-700 rounded-lg p-3 sm:p-4 flex flex-wrap items-center justify-between gap-3">
+                                <p className="text-sm">{error}</p>
 
                                 <button
                                     onClick={fetchDonations}
-                                    className="font-semibold underline"
+                                    className="font-semibold underline text-sm"
                                 >
                                     पुन्हा प्रयत्न करा
                                 </button>
                             </div>
                         )}
 
-                        {/* Donations Table */}
-                        <div className="overflow-x-auto border border-orange-100 rounded-xl">
-
-                            <table className="w-full text-left border-collapse">
+                        {/* Donations table */}
+                        <div className="w-full overflow-x-auto border border-orange-100 rounded-xl">
+                            <table className="w-full min-w-[1050px] text-left border-collapse">
 
                                 <thead>
                                     <tr className="bg-[#FBECE0] text-gray-800 text-sm font-bold">
@@ -321,6 +452,7 @@ export default function DonationsHistoryPage() {
                                         <th className="py-3 px-4">देणगी प्रकार</th>
                                         <th className="py-3 px-4">रक्कम (₹)</th>
                                         <th className="py-3 px-4">दिनांक</th>
+                                        <th className="px-4 py-3">पेमेंट स्थिती</th>
                                         <th className="py-3 px-4">स्थिती</th>
                                         <th className="py-3 px-4 text-center">कार्यवाही</th>
                                     </tr>
@@ -330,19 +462,19 @@ export default function DonationsHistoryPage() {
 
                                     {loading ? (
                                         <tr>
-                                            <td colSpan="8" className="py-10 text-center text-gray-500">
+                                            <td colSpan="9" className="py-10 text-center text-gray-500">
                                                 देणगी इतिहास लोड होत आहे...
                                             </td>
                                         </tr>
                                     ) : error ? (
                                         <tr>
-                                            <td colSpan="8" className="py-10 text-center text-gray-500">
+                                            <td colSpan="9" className="py-10 text-center text-gray-500">
                                                 माहिती उपलब्ध नाही.
                                             </td>
                                         </tr>
                                     ) : filteredDonations.length === 0 ? (
                                         <tr>
-                                            <td colSpan="8" className="py-10 text-center text-gray-500">
+                                            <td colSpan="9" className="py-10 text-center text-gray-500">
                                                 कोणतीही देणगी आढळली नाही.
                                             </td>
                                         </tr>
@@ -379,6 +511,28 @@ export default function DonationsHistoryPage() {
                                                         {formatDisplayDate(item.donationDate)}
                                                     </td>
 
+                                                    <td className="px-4 py-3">
+                                                        {item.paymentMode === 'चेक' ? (
+                                                            <span
+                                                                className={`inline-flex whitespace-nowrap rounded-full px-3 py-1 text-xs font-semibold ${
+                                                                    item.paymentStatus === 'Cleared'
+                                                                        ? 'bg-green-100 text-green-700'
+                                                                        : item.paymentStatus === 'Bounced'
+                                                                            ? 'bg-red-100 text-red-700'
+                                                                            : 'bg-orange-100 text-orange-700'
+                                                                }`}
+                                                            >
+                                                                {{
+                                                                    Pending: 'क्लिअरन्स प्रलंबित',
+                                                                    Cleared: 'क्लिअर झाला',
+                                                                    Bounced: 'बाऊन्स झाला',
+                                                                }[item.paymentStatus] || 'प्रलंबित'}
+                                                            </span>
+                                                        ) : (
+                                                            <span className="text-gray-400">—</span>
+                                                        )}
+                                                    </td>
+
                                                     <td className="py-3 px-4">
                                                         {isCancelled ? (
                                                             <span
@@ -395,7 +549,7 @@ export default function DonationsHistoryPage() {
                                                     </td>
 
                                                     <td className="py-3 px-4">
-                                                        <div className="flex justify-center gap-2">
+                                                        <div className="flex justify-center items-center gap-2">
 
                                                             <Link
                                                                 href={getReceiptUrl(item._id)}
@@ -424,29 +578,148 @@ export default function DonationsHistoryPage() {
                                                                 </button>
                                                             )}
 
+                                                            {item.paymentMode === 'चेक' &&
+                                                                item.paymentStatus === 'Pending' &&
+                                                                !isCancelled && (
+                                                                    <div className="relative">
+                                                                        <button
+                                                                            type="button"
+                                                                            onClick={() =>
+                                                                                setOpenChequeMenu(
+                                                                                    openChequeMenu === item._id ? null : item._id
+                                                                                )
+                                                                            }
+                                                                            className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg bg-orange-100 px-3 py-2 text-sm font-medium text-orange-700 hover:bg-orange-200"
+                                                                        >
+                                                                            चेक व्यवस्थापन
+                                                                            <ChevronDown size={16} />
+                                                                        </button>
+
+                                                                        {openChequeMenu === item._id && (
+                                                                            <div className="absolute right-0 z-30 mt-2 w-48 rounded-lg border border-gray-200 bg-white py-1 shadow-lg">
+                                                                                <button
+                                                                                    type="button"
+                                                                                    onClick={() => {
+                                                                                        setOpenChequeMenu(null);
+                                                                                        handleClearCheque(item);
+                                                                                    }}
+                                                                                    disabled={chequeActionLoading}
+                                                                                    className="flex w-full items-center gap-2 px-4 py-2 text-left text-sm text-green-700 hover:bg-green-50 disabled:opacity-50"
+                                                                                >
+                                                                                    <CheckCircle2 size={16} />
+                                                                                    चेक क्लिअर करा
+                                                                                </button>
+
+                                                                                <button
+                                                                                    type="button"
+                                                                                    onClick={() => {
+                                                                                        setOpenChequeMenu(null);
+                                                                                        openBounceModal(item);
+                                                                                    }}
+                                                                                    disabled={chequeActionLoading}
+                                                                                    className="flex w-full items-center gap-2 px-4 py-2 text-left text-sm text-red-700 hover:bg-red-50 disabled:opacity-50"
+                                                                                >
+                                                                                    <XCircle size={16} />
+                                                                                    चेक बाऊन्स करा
+                                                                                </button>
+                                                                            </div>
+                                                                        )}
+                                                                    </div>
+                                                                )}
                                                         </div>
                                                     </td>
                                                 </tr>
                                             );
                                         })
                                     )}
-
                                 </tbody>
                             </table>
-
                         </div>
                     </div>
                 </main>
             </div>
 
-            {/* Cancellation Modal */}
+            {/* Bounce cheque modal */}
+            {selectedCheque && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3 sm:p-4">
+                    <div className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-xl bg-white p-4 sm:p-6 shadow-xl">
+
+                        <div className="mb-4 flex items-center justify-between gap-3">
+                            <h2 className="text-lg font-bold text-gray-800">
+                                चेक बाऊन्स नोंदवा
+                            </h2>
+
+                            <button
+                                type="button"
+                                onClick={closeBounceModal}
+                                disabled={chequeActionLoading}
+                                className="shrink-0 rounded-lg p-1 text-gray-500 hover:bg-gray-100"
+                            >
+                                <X size={20} />
+                            </button>
+                        </div>
+
+                        <div className="mb-4 rounded-lg bg-orange-50 p-3 text-sm text-orange-800">
+                            <p>
+                                <strong>पावती क्रमांक:</strong> {selectedCheque.receiptNo}
+                            </p>
+                            <p>
+                                <strong>देणगी रक्कम:</strong> ₹
+                                {Number(selectedCheque.amount).toLocaleString('en-IN')}
+                            </p>
+                        </div>
+
+                        <label className="mb-2 block text-sm font-medium text-gray-700">
+                            चेक बाऊन्स होण्याचे कारण *
+                        </label>
+
+                        <textarea
+                            ref={bounceReasonRef}
+                            value={bounceReason}
+                            onChange={(e) => setBounceReason(e.target.value)}
+                            placeholder="उदा. खात्यात पुरेशी रक्कम उपलब्ध नाही."
+                            rows={3}
+                            disabled={chequeActionLoading}
+                            className="w-full rounded-lg border border-gray-300 p-3 text-sm outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-100"
+                        />
+
+                        {chequeError && (
+                            <p className="mt-2 text-sm text-red-600">
+                                {chequeError}
+                            </p>
+                        )}
+
+                        <div className="mt-5 flex flex-col-reverse sm:flex-row sm:justify-end gap-2 sm:gap-3">
+                            <button
+                                type="button"
+                                onClick={closeBounceModal}
+                                disabled={chequeActionLoading}
+                                className="rounded-lg border border-gray-300 px-4 py-2 text-sm text-gray-700 hover:bg-gray-50"
+                            >
+                                रद्द करा
+                            </button>
+
+                            <button
+                                type="button"
+                                onClick={handleBounceCheque}
+                                disabled={chequeActionLoading || !bounceReason.trim()}
+                                className="rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50"
+                            >
+                                {chequeActionLoading ? 'प्रक्रिया सुरू आहे...' : 'चेक बाऊन्स करा'}
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* Cancellation modal */}
             {selectedDonation && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3 sm:p-4">
 
-                    <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
+                    <div className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-2xl bg-white p-4 sm:p-6 shadow-xl">
 
-                        <div className="flex items-center justify-between mb-4">
-                            <h2 className="text-xl font-bold text-gray-900">
+                        <div className="flex items-center justify-between gap-3 mb-4">
+                            <h2 className="text-lg sm:text-xl font-bold text-gray-900">
                                 देणगी रद्द करा
                             </h2>
 
@@ -454,7 +727,7 @@ export default function DonationsHistoryPage() {
                                 type="button"
                                 onClick={closeCancelModal}
                                 disabled={cancelling}
-                                className="rounded-lg p-1.5 text-gray-500 hover:bg-gray-100 disabled:opacity-50"
+                                className="shrink-0 rounded-lg p-1.5 text-gray-500 hover:bg-gray-100 disabled:opacity-50"
                             >
                                 <X className="w-5 h-5" />
                             </button>
@@ -462,12 +735,12 @@ export default function DonationsHistoryPage() {
 
                         <div className="mb-4 rounded-lg border border-orange-200 bg-orange-50 p-3 text-sm">
                             <p className="text-gray-600">पावती क्रमांक</p>
-                            <p className="font-bold text-gray-900">
+                            <p className="font-bold text-gray-900 break-words">
                                 {selectedDonation.receiptNo}
                             </p>
 
                             <p className="mt-2 text-gray-600">भक्ताचे नाव</p>
-                            <p className="font-semibold text-gray-900">
+                            <p className="font-semibold text-gray-900 break-words">
                                 {selectedDonation.devotee?.fullName || '—'}
                             </p>
 
@@ -482,6 +755,7 @@ export default function DonationsHistoryPage() {
                         </label>
 
                         <textarea
+                            ref={cancellationReasonRef}
                             value={cancellationReason}
                             onChange={(e) => {
                                 setCancellationReason(e.target.value);
@@ -504,8 +778,7 @@ export default function DonationsHistoryPage() {
                             </p>
                         )}
 
-                        <div className="mt-5 flex justify-end gap-3">
-
+                        <div className="mt-5 flex flex-col-reverse sm:flex-row sm:justify-end gap-2 sm:gap-3">
                             <button
                                 type="button"
                                 onClick={closeCancelModal}
@@ -519,12 +792,11 @@ export default function DonationsHistoryPage() {
                                 type="button"
                                 onClick={handleCancelDonation}
                                 disabled={cancelling || !cancellationReason.trim()}
-                                className="inline-flex items-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50"
+                                className="inline-flex items-center justify-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50"
                             >
                                 <Ban className="w-4 h-4" />
                                 {cancelling ? 'प्रक्रिया सुरू आहे...' : 'देणगी रद्द करा'}
                             </button>
-
                         </div>
                     </div>
                 </div>
